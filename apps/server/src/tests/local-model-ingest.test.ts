@@ -1,6 +1,6 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IndexStore, LOCAL_MODELS_DIR } from '../index-store.js';
 
 let fixtureDir: string;
@@ -13,9 +13,11 @@ function line(record: Record<string, unknown>): string {
 beforeEach(async () => {
   fixtureDir = join(fixtureRoot, `${process.pid}-${Date.now()}`);
   await mkdir(fixtureDir, { recursive: true });
+  vi.setSystemTime(new Date('2026-05-04T12:00:00Z'));
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   await rm(fixtureRoot, { recursive: true, force: true });
 });
 

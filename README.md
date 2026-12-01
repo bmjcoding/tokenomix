@@ -1,10 +1,10 @@
 # tokenomix
 
-Interactive TypeScript dashboard for AI coding assistant token usage. The
-server reads Claude Code JSONL session logs from `~/.claude/projects`, OpenAI
-Codex session logs from `~/.codex/sessions`, and local-model telemetry,
-normalizes them into one local metrics index, and serves a localhost-only API
-consumed by the Vite/React dashboard.
+Tokenomix is a local dashboard for token usage and estimated costs from coding
+assistants. It reads JSONL logs from Claude Code, OpenAI Codex, and local model
+runtimes. The server indexes usage and serves the dashboard over localhost.
+
+![Tokenomix local telemetry flow: Claude Code, OpenAI Codex, and local runtime JSONL logs feed the localhost Hono API and watcher on port 3001, sharing Zod schemas and pricing contracts with the React dashboard on port 3000](docs/assets/architecture.png)
 
 ## Layout
 
@@ -25,26 +25,18 @@ tokenomix/
 - Node.js 22+
 - pnpm 10.33.0
 
-The workspace is pinned with:
+The commands below use Corepack to run the pnpm version pinned in
+[package.json](package.json). If Corepack is unavailable, replace
+`corepack pnpm@10.33.0` with `npx pnpm@10.33.0`.
 
-```json
-"packageManager": "pnpm@10.33.0"
-```
-
-Use Corepack if your shell has another pnpm version first on `PATH`:
+## Quick start
 
 ```bash
-corepack pnpm@10.33.0 install
-```
-
-## Quick Start
-
-```bash
-corepack pnpm@10.33.0 install
+corepack pnpm@10.33.0 install --frozen-lockfile
 corepack pnpm@10.33.0 dev
 ```
 
-Defaults:
+The dashboard and API use these addresses and log paths by default.
 
 - Web dashboard: `http://127.0.0.1:3000`
 - API server: `http://127.0.0.1:3001`
@@ -87,47 +79,37 @@ corepack pnpm@10.33.0 verify:pricing # official Anthropic + OpenAI/Codex pricing
 | Lint/format | Biome 2 |
 | Tests | Vitest 4 |
 
-## Pricing Data Quality
+## Cost estimates
 
-By default, tokenomix estimates cost from Claude Code JSONL usage using a static
-public Anthropic catalog committed in `packages/shared/src/pricing.ts`.
+Tokenomix estimates Claude Code costs using the Anthropic prices in the
+[pricing catalog](packages/shared/src/pricing.ts). It estimates OpenAI Codex
+costs using the OpenAI API prices and Codex rate card in the same catalog.
+The pricing audit lists model IDs it cannot price. Their tokens still count
+toward usage. For supported models with long-context pricing, the catalog
+defines the input threshold.
 
-OpenAI Codex rows are estimated from the static OpenAI API pricing catalog and
-Codex rate card when the local model ID is recognized. Current coverage includes
-`gpt-5.5`, `gpt-5.4`, `gpt-5.4-mini`, `gpt-5.3-codex`, and `gpt-5.2`.
-Research-preview or unknown OpenAI Codex model IDs remain token-counted but
-unpriced, and the pricing audit lists those model IDs explicitly. GPT-5.5 and
-GPT-5.4 rows apply OpenAI long-context pricing when captured input exceeds
-272,000 tokens.
+Codex estimates use standard-speed rates. The local logs lack a per-turn
+service-tier marker, so Tokenomix cannot apply Fast mode rates. The logs also
+lack the billing mode needed to price web search separately. The dashboard
+counts web search calls as tool activity.
 
-OpenAI Codex pricing is intentionally disclosed as a standard-speed estimate.
-Local Codex JSONL currently does not include a per-turn service-tier marker, so
-tokenomix cannot reconstruct Fast mode billing from logs alone. This matters
-for `gpt-5.5` and `gpt-5.4`, where OpenAI documents higher Fast mode credit
-rates. OpenAI Codex web-search calls are counted as tool/session activity but
-are not separately added to Codex cost because the Codex rate card is token-based
-and the local logs do not identify API-key vs ChatGPT billing mode for tool-call
-fees.
+For local models, the main cost field estimates what the recorded usage would
+cost at Claude Sonnet rates. Each row also includes a GPT-5.5 estimate for
+comparison. These estimates omit hardware, power, and operator time.
 
-For local evaluation checks, provider caveats, and local-model adapter examples,
-see `docs/pilot-readiness.md`.
+See the [pilot readiness notes](docs/pilot-readiness.md) for provider caveats,
+local evaluation checks, and local-model adapter examples.
 
-Local-model rows are priced as counterfactual Claude Sonnet-equivalent cost in
-the primary dashboard cost field. This is not actual spend; local API spend is
-`$0` before hardware, power, and operator time. Each local row also carries a
-OpenAI Codex/GPT-5.5-equivalent estimate for comparison surfaces.
+## Ask AI provider mode
 
-## Ask AI Provider Mode
-
-The floating Ask AI panel follows the selected provider mode:
+The selected provider mode determines which command Ask AI runs.
 
 - `Claude Code` and `All providers` use the local Claude Code subprocess runner.
 - `OpenAI Codex` uses `codex exec --json` through the local Codex CLI.
-- `Local Models` hides Ask AI for now; local-model telemetry remains visible in
-  the dashboard/report and in all-provider aggregates.
+- `Local Models` hides Ask AI. Local usage appears in the dashboard, the full
+  report, and totals for all providers.
 
-Optional OpenAI Codex subprocess controls (parallel to the Claude controls
-under [Recommendation Chat](#recommendation-chat)):
+Set these variables to override the Codex command, model, or timeout.
 
 ```bash
 TOKENOMIX_CODEX_COMMAND=/Users/me/.codex/bin/codex
@@ -136,13 +118,14 @@ TOKENOMIX_CODEX_CHAT_TIMEOUT_MS=60000
 corepack pnpm@10.33.0 dev
 ```
 
-`TOKENOMIX_CODEX_COMMAND` accepts an absolute path or a plain basename; when
-unset it is auto-detected from `Codex.app`, common install paths, or `PATH`.
-`TOKENOMIX_CODEX_CHAT_MODEL` is optional — omit it to use the model from your
-Codex config. `TOKENOMIX_CODEX_CHAT_TIMEOUT_MS` bounds how long the server
-waits for a Codex subprocess response (default 60000).
+`TOKENOMIX_CODEX_COMMAND` accepts an absolute path or a command name. If it is
+unset, the server looks for Codex in `Codex.app`, common install paths, and
+`PATH`. If `TOKENOMIX_CODEX_CHAT_MODEL` is unset, Codex uses its configured
+model. The server waits up to 60&nbsp;seconds by default.
 
-For Amazon Bedrock deployments:
+## Custom pricing
+
+Set the provider, region, and endpoint scope for Amazon Bedrock pricing.
 
 ```bash
 TOKENOMIX_PRICING_PROVIDER=aws_bedrock
@@ -151,9 +134,7 @@ TOKENOMIX_BEDROCK_ENDPOINT_SCOPE=geographic_cross_region
 corepack pnpm@10.33.0 dev
 ```
 
-For a custom cost feed, the generic `internal_gateway` pricing mode accepts
-externally rated totals. This is a parser capability, not a connection to any
-organization's infrastructure. Example configuration:
+Use `internal_gateway` to read externally rated totals from the JSONL records.
 
 ```bash
 TOKENOMIX_PRICING_PROVIDER=internal_gateway
@@ -161,22 +142,18 @@ TOKENOMIX_BEDROCK_REGION=us-east-1
 corepack pnpm@10.33.0 dev
 ```
 
-The accuracy of this mode depends on the supplied cost feed; absent rated
-fields, totals are estimates. Recognized top-level micro-USD fields include
+If the usage record lacks rated fields, Tokenomix estimates the cost. Recognized top-level micro-USD fields include
 `costUsdMicros`, `cost_usd_micros`, `gatewayCostUsdMicros`,
 `internalCostUsdMicros`, and `chargebackCostUsdMicros`. Recognized USD fields
 include `costUsd`, `cost_usd`, `gatewayCostUsd`, `internalCostUsd`, and
 `chargebackCostUsd`.
 
-## Recommendation Chat
+## Recommendation chat
 
-The Recommendations tab can call a local Claude Code executable to answer
-questions about the currently indexed optimization opportunities. tokenomix
-treats Claude Code as an opaque local command: gateway URLs, AWS credentials,
-and enterprise auth settings stay in Claude Code and are never read or exposed
-by the dashboard.
+In the Recommendations tab, ask questions about indexed usage. Tokenomix runs
+the local Claude Code command with its existing configuration.
 
-Optional controls:
+Set these variables to override the Claude Code defaults.
 
 ```bash
 TOKENOMIX_CLAUDE_COMMAND=/Users/me/.local/bin/claude
@@ -188,20 +165,18 @@ TOKENOMIX_CLAUDE_CHAT_BARE=0
 corepack pnpm@10.33.0 dev
 ```
 
-The chat route runs Claude Code in print mode with tools disabled, a bounded
-turn count, and the configured budget cap. Streamed turns use deterministic
-retrieval over the existing in-memory usage index: global optimization context
-for the initial seed, then targeted project/session/turn context for follow-up
-questions. Follow-up streamed turns resume the same server-process Claude Code
-session until the server is stopped.
+The chat route runs Claude Code in print mode with tools disabled and limits
+the number of turns and cost. Streamed chat uses the usage index for context.
+The first turn gets overall usage, and follow-up turns get relevant project,
+session, and turn data. Follow-up turns resume the same Claude Code session
+until the server stops.
 
 `TOKENOMIX_CLAUDE_CHAT_EFFORT` is optional and accepts Claude Code effort
 levels such as `low`, `medium`, or `high`. `TOKENOMIX_CLAUDE_CHAT_BARE=1`
-enables Claude Code bare mode for faster startup, but it is disabled by default
-because some enterprise Claude Code authentication and settings flows depend on
-the normal startup path.
+enables Claude Code bare mode. By default, the server uses normal startup to
+preserve Claude Code authentication and settings.
 
-## API Routes
+## API routes
 
 | Route | Description |
 | --- | --- |
@@ -216,82 +191,65 @@ the normal startup path.
 | `GET /api/health` | Readiness and index statistics |
 | `GET /api/events` | SSE stream for file-watch updates |
 
-## Dashboard Pages
+## Dashboard pages
 
 | Route | Description |
 | --- | --- |
-| `/` | Overview — spend hero, KPI cards, activity heatmap, model mix |
+| `/` | Overview of costs, usage, activity by day, and usage by model |
 | `/report` | Full session list with project name, top tools, and pagination |
-| `/report/$sessionId` | Per-session detail — Overview / Tools / Turns tabs |
+| `/report/$sessionId` | Session detail with Overview, Tools, and Turns tabs |
 
-## Active Sessions Rail
+## Active sessions panel
 
-A collapsible live-session panel is fixed at the top-right of every page on
-`lg` and wider viewports. It calls `GET /api/sessions/active` with a 5-minute
-window and a limit of 10, polling via TanStack Query's background refresh. The
-window size is controlled by the `ACTIVE_SESSION_WINDOW_MS` constant in
-`apps/web/src/lib/activeSessionConstants.ts`.
+On large viewports, the active sessions panel polls `GET /api/sessions/active`.
+The collapsed panel shows the active session count. Expand it to see each
+session’s project, ID, last activity, estimated cost, turns, and tokens. Each
+row links to the session detail page. The panel shows an error if the request
+fails.
 
-- **Collapsed**: a pill button showing a pulsing dot and the count of active
-  sessions (or a muted label when none are active).
-- **Expanded**: a dialog panel listing each active session with project name,
-  short session ID, last-active time, per-session cost, turn count, and token
-  count — each linking to the session detail page.
-- The panel shows an error message when the endpoint is unreachable rather than
-  silently falling back to the empty-state label.
+## Indexing
 
-## Development Notes
-
-- The server binds to `127.0.0.1` only.
 - The startup scan and file watcher index Claude Code, Codex, and local-model
   JSONL sources.
 - Usage rows deduplicate by `(requestId, message.id)` when both identifiers are
   present for Claude Code. Codex rows deduplicate by session, timestamp, and
   cumulative token total. Local-model rows deduplicate by session, timestamp,
   model ID, and token totals.
-- Daily and weekly buckets use system-local time, matching how users inspect
-  coding-assistant activity by day.
-- The dashboard intentionally avoids chat-content ingestion. Tool/file-touch
-  policy is documented in `docs/adr/0002-tool-event-ingestion-and-files-touched-policy.md`.
+- Daily and weekly totals use system-local time.
+- The index stores usage and tool metadata. See the
+  [tool event and file metadata policy](docs/adr/0002-tool-event-ingestion-and-files-touched-policy.md).
 
-## Local Model Tracking
+## Local model logs
 
-Local models are indexed from `~/.tokenomix/local-models/**/*.jsonl`. Each line
-can be:
+Tokenomix reads one usage record per line from
+`~/.tokenomix/local-models/**/*.jsonl`. It recognizes these formats.
 
 - a normalized Tokenomix usage record with `timestamp`, `runtime`, `session_id`,
-  `cwd`, `model`, `usage.input_tokens`, and `usage.output_tokens`;
+  `cwd`, `model`, `usage.input_tokens`, and `usage.output_tokens`.
 - a final Ollama response chunk with `created_at`, `model`,
-  `prompt_eval_count`, `eval_count`, and nanosecond duration fields; or
+  `prompt_eval_count`, `eval_count`, and nanosecond duration fields.
 - an LM Studio response with `model`, `stats.input_tokens`,
   `stats.total_output_tokens`, `stats.tokens_per_second`, and
   `stats.time_to_first_token_seconds`.
 - an OpenAI-compatible response with numeric `created`, `model`, and
-  `usage.prompt_tokens` / `usage.completion_tokens`. Cached-token details are
-  read from `usage.prompt_tokens_details.cached_tokens` when present.
+  `usage.prompt_tokens` / `usage.completion_tokens`. Tokenomix reads
+  `usage.prompt_tokens_details.cached_tokens` when the record includes it.
 - an OpenCode-style `step_finish` JSONL event when the line includes a model ID
   plus `part.tokens.input` and `part.tokens.output`.
 
-Useful normalized fields include `cached_input_tokens`, `duration_ms`,
+Optional normalized fields include `cached_input_tokens`, `duration_ms`,
 `time_to_first_token_ms`, `prompt_eval_duration_ms`, `eval_duration_ms`,
 `load_duration_ms`, `tokens_per_second`, `tool_uses`, and `tool_errors`.
 
-If the runtime does not emit usage, tokenomix can only estimate usage by running
-model-specific tokenizers over prompts and responses. That is possible for
-families such as Gemma and Qwen when their tokenizer is available locally, but
-it has two tradeoffs: it requires reading prompt/response text, and counts can
-drift from the serving runtime when chat templates, system prompts, tool
-schemas, image inputs, or speculative decoding differ from the tokenizer pass.
-The safer design is to ingest runtime usage logs first and add tokenizer
-fallbacks only as an explicit opt-in.
+The index requires usage counts from the runtime.
 
-## Watcher Configuration
+## File watcher
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `TOKENOMIX_WATCHER_FSEVENTS` | unset | The watcher uses polling (`usePolling: true`, 1-second interval) by default because chokidar's FSEvents backend can silently drop events after long process uptimes or when the watched tree is modified by another process. When set to `1`, switches to FSEvents (macOS) / inotify (Linux) — not recommended on macOS hosts with long uptimes. |
+| `TOKENOMIX_WATCHER_FSEVENTS` | unset | The watcher polls every second by default. Set this variable to `1` to use native file events, such as FSEvents on macOS or inotify on Linux. On macOS, prefer polling for long-running processes because FSEvents can miss changes. |
 
-## Admin Endpoints
+## Admin endpoints
 
 | Endpoint | Description |
 | --- | --- |
@@ -299,10 +257,14 @@ fallbacks only as an explicit opt-in.
 
 The server binds to `127.0.0.1` only. State-changing local endpoints require `X-Tokenomix-Local-Action: 1` so blind cross-site localhost POSTs cannot trigger local actions.
 
-Example:
+Run a rescan with the local action header.
 
 ```bash
 curl -X POST -H 'X-Tokenomix-Local-Action: 1' http://localhost:3001/api/admin/rescan
 ```
 
 The port may differ if `PORT_BASE` is set; the API server always runs on `PORT_BASE + 1`.
+
+## License
+
+[MIT License](LICENSE).

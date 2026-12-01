@@ -19,7 +19,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { MetricSummary, TokenRow } from '@tokenomix/shared';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IndexStore } from '../index-store.js';
 
 // ---------------------------------------------------------------------------
@@ -270,6 +270,14 @@ describe('aggregate() — totalProjectsTouched basename dedup', () => {
 // ---------------------------------------------------------------------------
 
 describe('aggregate() — 30d cache token aggregation', () => {
+  beforeEach(() => {
+    vi.setSystemTime(new Date(2026, 3, 28, 12));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   /**
    * cacheCreationTokens30d and cacheReadTokens30d are computed over the
    * projectFiltered set (absolute 30d from today, project filter only — NOT
