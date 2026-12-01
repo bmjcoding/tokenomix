@@ -99,6 +99,14 @@ const readyStatus: RecommendationChatStatus = {
 };
 
 describe('recommendationsChatRoute', () => {
+  beforeEach(() => {
+    vi.setSystemTime(new Date(2026, 3, 28, 12));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('parses Claude Code JSON event-array output', () => {
     const parsed = parseClaudeOutput(
       JSON.stringify([

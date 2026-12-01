@@ -20,7 +20,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { MetricSummary, TokenRow } from '@tokenomix/shared';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IndexStore } from '../index-store.js';
 
 // ---------------------------------------------------------------------------
@@ -291,7 +291,6 @@ function systemTurnDurationWithoutRequestLine(opts: {
 
 const SESSION_ID = 'session-ingest-test-001';
 const CWD = '/projects/myapp';
-// Use a recent date well within 30d window (we use 2026-04-15 in tests).
 // Tests using fake timers must ensure this date is within 30 days of "now".
 const TURN1_TS = '2026-04-27T10:00:00.000Z';
 const TURN2_TS = '2026-04-27T11:00:00.000Z';
@@ -555,6 +554,14 @@ describe('tool-ingest — TokenRow fields from new event types', () => {
 // ---------------------------------------------------------------------------
 
 describe('tool-ingest — MetricSummary aggregate fields', () => {
+  beforeEach(() => {
+    vi.setSystemTime(new Date(2026, 3, 28, 12));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   /**
    * Shared fixture ingested once, then getMetrics() called for each assertion.
    * We inject rows directly into store.rows (test-internal pattern) to avoid
